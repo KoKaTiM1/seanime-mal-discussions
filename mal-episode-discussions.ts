@@ -113,10 +113,10 @@ function init() {
                     toolbar.setCssText('display:flex;align-items:center;gap:8px;min-width:0;font-size:16px;');
                     header.append(toolbar);
                     panel.append(header);
-                    async function button(parent: any, label: string, title: string, fn: () => any) {
+                    async function button(parent: any, label: string, title: string, fn?: () => any) {
                         const el = await ctx.dom.createElement('button');
                         el.setText(label); el.setAttribute('title', title); el.setAttribute('type', 'button');
-                        el.setCssText(controlCss + 'cursor:pointer;'); el.addEventListener('click', fn); parent.append(el); return el;
+                        el.setCssText(controlCss + 'cursor:pointer;'); if (fn) el.addEventListener('click', fn); parent.append(el); return el;
                     }
                     const title = await ctx.dom.createElement('strong');
                     title.setText('MAL Discussions');
@@ -222,11 +222,7 @@ function init() {
                         } catch (e) { if (version === revision) body.setText(String(e)); }
                         finally { if (version === revision) { busy = false; updatePaging(); } }
                     }
-                    const refresh = await button(toolbar, '\u21bb', 'Refresh discussion', () => {
-                        if (!malId) return openDiscussion();
-                        topicId = 0;
-                        return load();
-                    });
+                    const refresh = await button(toolbar, '\u21bb', 'Refresh discussion');
                     let restoreSize: any = null;
                     const maximize = await button(windowBar, '\u26f6', 'Maximize or restore window', async () => {
                         if (restoreSize) {
@@ -284,6 +280,11 @@ function init() {
                     toggle.setAttribute('data-mal-discussion-button', 'true');
                     toggle.setCssText(controlCss + 'height:36px;cursor:pointer;');
                     episodes.addEventListener('change', async () => { episode = Number(await episodes.getProperty('value')); offset = 0; topicId = 0; await load(); });
+                    refresh.addEventListener('click', () => {
+                        if (!malId) return openDiscussion();
+                        topicId = 0;
+                        return load();
+                    });
                     refreshPage = openDiscussion;
                     await openDiscussion();
                 }
