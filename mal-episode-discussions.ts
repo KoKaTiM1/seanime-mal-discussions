@@ -183,7 +183,11 @@ function init() {
                                 return '<article style="background:#121212;border-radius:6px;padding:16px;margin:12px 0;overflow-wrap:anywhere"><strong style="font-size:14px;color:#eee">' + escape(p.created_by && p.created_by.name) + '</strong><small style="margin-left:12px;color:#999">' + escape(new Date(p.created_at).toLocaleDateString()) + '</small><div style="white-space:pre-wrap;margin-top:10px">' + escape(text).replace(/\n{3,}/g, '\n\n') + '</div>' + images.map(url => '<img loading="lazy" referrerpolicy="no-referrer" src="' + escape(url) + '" style="max-width:100%;height:auto;margin-top:8px">').join('') + '</article>';
                                 */
                             };
-                            body.setInnerHTML('<h3 style="font-size:16px;margin:0 0 12px">' + escape(result.data && result.data.title) + '</h3>' + roots.map(node => renderThread(node, 0)).join('') + (!posts.length ? '<p>No comments on this page.</p>' : ''));
+                            const threadLink = '<a href="https://myanimelist.net/forum/?topicid=' + Number(topicId) +
+                                '" target="_blank" rel="noopener noreferrer" style="color:#b7a5ff;font-size:15px;white-space:nowrap">Open on MAL &#8599;</a>';
+                            body.setInnerHTML('<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">' +
+                                '<h3 style="font-size:16px;margin:0">' + escape(result.data && result.data.title) + '</h3>' + threadLink + '</div>' +
+                                roots.map(node => renderThread(node, 0)).join('') + (!posts.length ? '<p>No comments on this page.</p>' : ''));
                             body.setProperty('scrollTop', 0);
                             const pictures = await body.query('img');
                             for (const picture of pictures) {
