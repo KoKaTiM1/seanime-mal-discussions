@@ -2,6 +2,9 @@ function init() {
     $ui.register((ctx) => {
         let mounting = false;
         let pageMedia: any = null;
+        let navigation = 0;
+        let pending: Promise<void> | undefined;
+        let refreshPage = () => {};
         const requestedFontSize = Number($getUserPreference('fontSize') || 19);
         const fontSize = Number.isFinite(requestedFontSize) ? Math.min(32, Math.max(12, requestedFontSize)) : 19;
         const tray = ctx.newTray({ iconUrl: 'https://cdn.myanimelist.net/images/favicon.ico', withContent: true, width: 'max-content' });
@@ -9,14 +12,19 @@ function init() {
             const saved = $storage.get('window.size') || {};
             return tray.div([], { className: 'mal-discussions-host', style: { width: saved.width || '900px', maxWidth: '94vw', minWidth: '380px', height: saved.height || '820px', minHeight: '320px', maxHeight: '88vh', resize: 'both', position: 'relative', overflow: 'hidden', boxSizing: 'border-box' } });
         });
-        ctx.screen.onNavigate(async (e) => {
+        ctx.screen.onNavigate((e) => {
+            const current = ++navigation;
             const id = Number(e.searchParams && e.searchParams.id);
             pageMedia = null;
-            if (e.pathname !== '/entry' || !id) return;
+            pending = undefined;
+            if (e.pathname !== '/entry' || !id) { refreshPage(); return; }
+            pending = (async () => {
             try {
                 const response = await ctx.fetch('https://graphql.anilist.co', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: 'query($id:Int){Media(id:$id,type:ANIME){id idMal episodes status nextAiringEpisode{episode} title{userPreferred}}}', variables: { id } }) });
-                pageMedia = response.json().data.Media;
+                if (current === navigation) pageMedia = response.json().data.Media;
             } catch (e) { console.error('MAL media lookup:', e); }
+            })();
+            refreshPage();
         });
         ctx.screen.loadCurrent();
         const cache: Record<string, any> = {};
@@ -42,9 +50,11 @@ function init() {
             const key = clientId + path;
             if (cache[key] && Date.now() - cache[key].at < 60000) return cache[key].data;
             const response = await ctx.fetch('https://api.myanimelist.net/v2' + path, { headers: { 'X-MAL-CLIENT-ID': clientId } });
-            if (!response.ok) throw new Error('MyAnimeList returned HTTP ' + response.status + '. Check your Client ID or try again later.');
+            if (response.status === 429) throw new Error('MyAnimeList rate limit reached. Wait a minute and retry.');
+            if (response.status === 401) throw new Error('MyAnimeList rejected the Client ID. Check extension settings.');
+            if (!response.ok) throw new Error('MyAnimeList returned HTTP ' + response.status + '. Retry later.');
             const data = response.json();
-            cache[key] = { at: Date.now(), data: data };
+            if (path.startsWith('/anime/')) cache[key] = { at: Date.now(), data: data };
             return data;
         }
         ctx.dom.observe('.mal-discussions-host', async (bars) => {
@@ -134,7 +144,10 @@ function init() {
                                     const series = normalize(title.split(/\bEpisode\s+\d+/i)[0].replace(/\[spoilers?\]/gi, ''));
                                     return pattern.test(title) && /discussion/i.test(title) && names.indexOf(series) !== -1;
                                 });
-                                if (!topics.length) throw new Error('No discussion thread found for episode ' + episode + '.');
+                                if (!topics.length) {
+                                    body.setText('No matching discussion for episode ' + episode + ' yet. Refresh to check again.');
+                                    return;
+                                }
                                 topicId = topics[0].id;
                             }
                             const result = await request('/forum/topic/' + topicId + '?limit=50&offset=' + offset);
@@ -196,7 +209,11 @@ function init() {
                         } catch (e) { if (version === revision) body.setText(String(e)); }
                         finally { if (version === revision) { busy = false; updatePaging(); } }
                     }
-                    await button(header, '\u21bb', 'Refresh discussion', load);
+                    await button(header, '\u21bb', 'Refresh discussion', () => {
+                        if (!malId) return openDiscussion();
+                        topicId = 0;
+                        return load();
+                    });
                     let restoreSize: any = null;
                     const maximize = await button(header, '\u26f6', 'Maximize or restore window', async () => {
                         if (restoreSize) {
@@ -218,18 +235,29 @@ function init() {
                     next = await button(footer, 'Next', 'Next 50 comments', () => { if (busy || !hasNext) return; offset += 50; return load(); });
                     updatePaging();
                     const openDiscussion = async () => {
+                        const opening = ++revision;
+                        malId = topicId = offset = 0;
+                        busy = hasNext = false;
+                        updatePaging();
+                        episodes.setInnerHTML('');
+                        title.setText('MAL Discussions');
+                        body.setText('Loading anime...');
+                        await pending;
+                        if (opening !== revision) return;
+                        if (pending && !pageMedia) { body.setText('Anime lookup failed. Reload the anime page to retry.'); return; }
                         const media: any = pageMedia;
                         if (!media) { ++revision; episodes.setInnerHTML(''); body.setText('No anime page found. Open an anime page to view its discussions.'); return; }
                         malId = Number(media && media.idMal) || 0;
                         title.setText(media.title.userPreferred + ' - MAL Discussions');
-                        episode = 1;
+                        let watched = 1;
                         try {
                             const entry = await ctx.anime.getAnimeEntry(media.id);
-                            episode = Math.max(1, Math.floor(Number(entry.listData && entry.listData.progress) || 1));
+                            watched = Math.max(1, Math.floor(Number(entry.listData && entry.listData.progress) || 1));
                         } catch (error) { console.error('MAL discussion watched progress:', error); }
                         const count = media.nextAiringEpisode ? Math.max(0, media.nextAiringEpisode.episode - 1) : media.status === 'NOT_YET_RELEASED' ? 0 : Number(media.episodes) || 0;
                         if (!count) { episodes.setInnerHTML(''); body.setText('No aired episodes found.'); return; }
-                        episode = Math.min(episode, count);
+                        if (opening !== revision) return;
+                        episode = Math.min(watched, count);
                         episodes.setInnerHTML(Array.from({ length: count }, (_, i) => '<option value="' + (i + 1) + '">Episode ' + (i + 1) + '</option>').join(''));
                         episodes.setProperty('value', String(episode)); topicId = 0; offset = 0;
                         panel.setStyle('display', 'flex');
@@ -239,6 +267,7 @@ function init() {
                     toggle.setAttribute('data-mal-discussion-button', 'true');
                     toggle.setCssText('background:transparent;border:0;color:white;padding:0 10px;height:100%;cursor:pointer;font-size:14px;');
                     episodes.addEventListener('change', async () => { episode = Number(await episodes.getProperty('value')); offset = 0; topicId = 0; await load(); });
+                    refreshPage = openDiscussion;
                     await openDiscussion();
                 }
             } finally { mounting = false; }
