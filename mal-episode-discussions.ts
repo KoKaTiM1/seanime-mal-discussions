@@ -105,15 +105,24 @@ function init() {
                         host.append(handle);
                     }
                     const header = await ctx.dom.createElement('div');
-                    header.setCssText('display:flex;align-items:center;gap:8px;padding:12px;border-bottom:1px solid #333;flex-wrap:wrap;flex-shrink:0;');
+                    header.setCssText('display:flex;flex-direction:column;gap:8px;padding:12px;border-bottom:1px solid #333;flex:none;height:auto;');
+                    const windowBar = await ctx.dom.createElement('div');
+                    windowBar.setCssText('display:flex;align-items:flex-start;gap:6px;min-width:0;');
+                    header.append(windowBar);
+                    const toolbar = await ctx.dom.createElement('div');
+                    toolbar.setCssText('display:flex;align-items:center;gap:8px;min-width:0;font-size:16px;');
+                    header.append(toolbar);
                     panel.append(header);
                     async function button(parent: any, label: string, title: string, fn: () => any) {
                         const el = await ctx.dom.createElement('button');
                         el.setText(label); el.setAttribute('title', title); el.setAttribute('type', 'button');
                         el.setCssText(controlCss + 'cursor:pointer;'); el.addEventListener('click', fn); parent.append(el); return el;
                     }
-                    const title = await ctx.dom.createElement('strong'); title.setText('MAL Discussions'); header.append(title);
-                    const episodes = await ctx.dom.createElement('select'); episodes.setCssText(controlCss); episodes.setAttribute('aria-label', 'Discussion episode'); header.append(episodes);
+                    const title = await ctx.dom.createElement('strong');
+                    title.setText('MAL Discussions');
+                    title.setCssText('flex:1;min-width:0;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere;line-height:1.3;font-size:18px;');
+                    windowBar.append(title);
+                    const episodes = await ctx.dom.createElement('select'); episodes.setCssText(controlCss + 'height:36px;min-width:0;'); episodes.setAttribute('aria-label', 'Discussion episode'); toolbar.append(episodes);
                     const body = await ctx.dom.createElement('div'); body.setCssText('flex:1;min-height:0;overflow:auto;padding:14px;line-height:1.6;white-space:normal;');
                     let episode = 1, malId = 0, offset = 0, topicId = 0, revision = 0, busy = false, hasNext = false;
                     let previous: any, next: any, pageLabel: any;
@@ -213,13 +222,13 @@ function init() {
                         } catch (e) { if (version === revision) body.setText(String(e)); }
                         finally { if (version === revision) { busy = false; updatePaging(); } }
                     }
-                    await button(header, '\u21bb', 'Refresh discussion', () => {
+                    const refresh = await button(toolbar, '\u21bb', 'Refresh discussion', () => {
                         if (!malId) return openDiscussion();
                         topicId = 0;
                         return load();
                     });
                     let restoreSize: any = null;
-                    const maximize = await button(header, '\u26f6', 'Maximize or restore window', async () => {
+                    const maximize = await button(windowBar, '\u26f6', 'Maximize or restore window', async () => {
                         if (restoreSize) {
                             host.setStyle('width', restoreSize.width); host.setStyle('height', restoreSize.height);
                             restoreSize = null; host.setAttribute('data-maximized', 'false');
@@ -231,7 +240,10 @@ function init() {
                             host.setStyle('width', '94vw'); host.setStyle('height', '88vh'); host.setStyle('resize', 'none');
                         }
                     });
-                    await button(header, '\u00d7', 'Close discussions', () => tray.close());
+                    const close = await button(windowBar, '\u00d7', 'Close discussions', () => tray.close());
+                    for (const control of [refresh, maximize, close]) {
+                        control.setCssText(controlCss + 'display:grid;place-items:center;flex:none;width:36px;height:36px;padding:0;font-size:20px;line-height:1;cursor:pointer;');
+                    }
                     panel.append(body);
                     const footer = await ctx.dom.createElement('div'); footer.setCssText('display:flex;align-items:center;justify-content:center;gap:16px;padding:10px;border-top:1px solid #333;flex-shrink:0;background:#090909;'); panel.append(footer);
                     previous = await button(footer, 'Previous', 'Previous 50 comments', () => { if (busy || offset === 0) return; offset = Math.max(0, offset - 50); return load(); });
@@ -253,6 +265,7 @@ function init() {
                         if (!media) { ++revision; episodes.setInnerHTML(''); body.setText('No anime page found. Open an anime page to view its discussions.'); return; }
                         malId = Number(media && media.idMal) || 0;
                         title.setText(media.title.userPreferred + ' - MAL Discussions');
+                        title.setAttribute('title', media.title.userPreferred);
                         let watched = 1;
                         try {
                             const entry = await ctx.anime.getAnimeEntry(media.id);
@@ -267,9 +280,9 @@ function init() {
                         panel.setStyle('display', 'flex');
                         await load();
                     };
-                    const toggle = await button(header, 'Load', 'Load selected anime discussions', openDiscussion);
+                    const toggle = await button(toolbar, 'Load', 'Load selected anime discussions', openDiscussion);
                     toggle.setAttribute('data-mal-discussion-button', 'true');
-                    toggle.setCssText('background:transparent;border:0;color:white;padding:0 10px;height:100%;cursor:pointer;font-size:14px;');
+                    toggle.setCssText(controlCss + 'height:36px;cursor:pointer;');
                     episodes.addEventListener('change', async () => { episode = Number(await episodes.getProperty('value')); offset = 0; topicId = 0; await load(); });
                     refreshPage = openDiscussion;
                     await openDiscussion();
