@@ -61,10 +61,11 @@ function init() {
             if (mounting) return;
             mounting = true;
             try {
-                for (const bar of bars) {
-                    if (await bar.queryOne('[data-mal-discussion-button]')) continue;
+                const bar = bars[0];
+                if (bar) {
+                    if (await bar.queryOne('[data-mal-discussion-button]')) return;
                     const host = bar;
-                    if (!host) continue;
+                    if (!host) return;
                     const saveSize = async () => {
                         if (await host.getAttribute('data-maximized') === 'true') return;
                         $storage.set('window.size', { width: await host.getStyle('width'), height: await host.getStyle('height') });
@@ -139,6 +140,16 @@ function init() {
                         busy = true; hasNext = false; updatePaging();
                         body.setText('Loading episode ' + episode + ' discussion...');
                         try {
+                            await fetchDiscussion(version);
+                        } catch (error) {
+                            if (version === revision) body.setText(String(error));
+                        }
+                        if (version === revision) {
+                            busy = false;
+                            updatePaging();
+                        }
+                    }
+                    async function fetchDiscussion(version: number) {
                             if (!malId) throw new Error('This anime has no MyAnimeList ID.');
                             if (!topicId) {
                                 const anime = await request('/anime/' + malId + '?fields=alternative_titles');
@@ -219,8 +230,6 @@ function init() {
                                     host.append(viewer);
                                 });
                             }
-                        } catch (e) { if (version === revision) body.setText(String(e)); }
-                        finally { if (version === revision) { busy = false; updatePaging(); } }
                     }
                     const refresh = await button(toolbar, '\u21bb', 'Refresh discussion');
                     let restoreSize: any = null;
@@ -286,7 +295,7 @@ function init() {
                         return load();
                     });
                     refreshPage = openDiscussion;
-                    await openDiscussion();
+                    openDiscussion();
                 }
             } finally { mounting = false; }
         });
